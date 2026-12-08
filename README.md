@@ -73,8 +73,8 @@ RAG 的思路是"先检索、再生成"：从可信的问答语料中检索最�
 - **余弦相似度去重**：对召回结果按 `id`、`question` 与向量余弦相似度（阈值 0.92）去重，保留 Top-10。
 - **CrossEncoder 重排**：用 `BAAI/bge-reranker-base` 对候选做 query-passage 打分并重排。
 - **约束式生成**：Prompt 明确要求"只基于文档回答、无关问题直接回复'文档中不存在'"。
-- **流式生成**：LLM 通过 `stream_complete` 流式输出并拼接。
-- **生成后处理**：基础安全黑名单 + 答案/上下文一致性（字符 bigram 重叠）检查。
+- **流式生成（服务端）**：LLM 通过 `stream_complete` 逐段返回，服务端拼接成完整答案后一次性返回 JSON。**接口层未提供 SSE / 打字机流式响应**，前端拿到的是完整结果。
+- **生成后处理**：基础安全黑名单 + 答案/上下文一致性检查（字符 bigram 重叠，**启发式，仅衡量用词重合，不做事实核验**）。
 - **分环节耗时统计**：intent / route / search / dedup / rerank / postprocess 各阶段耗时随响应返回，前端可视化。
 - **索引重建接口**：支持从原始 CSV 重新构建全部科室库（流式向量化 + 分批写入 + 显存回收）。
 
@@ -117,7 +117,7 @@ flowchart TB
     D --> RR["CrossEncoder 重排<br/>bge-reranker-base"]
     RR --> C["上下文拼接<br/>max 1000 字"]
     C --> P["约束式 Prompt"]
-    P --> L["DashScope LLM<br/>流式生成"]
+    P --> L["DashScope LLM<br/>stream_complete"]
     L --> PP["安全 + 一致性后处理"]
     PP --> A
     A --> V
@@ -158,7 +158,7 @@ sequenceDiagram
     R-->>F: 重排结果
     F->>F: 拼接上下文（max_chars=1000）
     F->>L: 约束 Prompt + 上下文
-    L-->>F: 流式回答
+    L-->>F: 增量片段（服务端拼接）
     F->>F: 安全检查 + 一致性检查
     F-->>U: answer / source / department / timings
 ```
@@ -176,6 +176,8 @@ sequenceDiagram
 | 生成 | `get_answer` | `backend/main.py` |
 | 后处理 | `check_safety` / `check_hallucination` / `postprocess_answer` | `backend/main.py` |
 | 建库 | `index_medical_to_milvus` | `backend/main.py` |
+
+> 注：`check_hallucination` 是**历史命名**，实际实现为字符 bigram 重叠的启发式文本一致性检查，**不具备医学事实核验能力**（详见 [13.5](#135-生成约束与后处理)）。
 
 ---
 
@@ -234,13 +236,15 @@ python -m venv .venv
 pip install -r requirements.txt
 
 # 3) 准备模型（二选一）
-#   方式 A：使用脚本从 ModelScope 下载到 ./models
+#   方式 A：使用脚本从 ModelScope 下载
 python download.py
+#     下载到 ./models/bge-m3 与 ./models/bge-reranker-base，与 config.py 默认路径一致；
+#     若实际落盘目录不同，脚本会打印需要设置的 EMBED_MODEL_PATH / RERANKER_PATH。
 #   方式 B：手动放置，目录结构为
 #     ./models/bge-m3/            (config.json, pytorch_model.bin, tokenizer...)
 #     ./models/bge-reranker-base/ (config.json, model.safetensors...)
 
-# 4) 安装前端依赖
+# 4) 安装前端依赖（仓库统一使用 npm，锁文件为 package-lock.json）
 cd frontend
 npm install
 cd ..
@@ -326,7 +330,7 @@ python -c "import sys; sys.path.insert(0,'.'); from backend.main import index_me
 }
 ```
 
-- 当未命中科室 / 未检索到内容 / 触发后处理拦截时，`answer` 为固定提示语，`source` 为空数组。
+- 当未命中科室 / 未检索到内容 / 触发后处理拦截时，`answer` 为提示语，`source` 为**空字符串 `""`**（不是空数组，前端按 falsy 处理）；正常回答时 `source` 为数组。
 - 交互式文档：启动后端后访问 `http://127.0.0.1:8080/docs`。
 
 ### POST `/api/rebuild-index`
@@ -360,11 +364,13 @@ python -c "import sys; sys.path.insert(0,'.'); from backend.main import index_me
 Milvus Lite 在 Windows 上重建库时会遇到 `WinError 183`（文件已存在）导致 `os.rename` 失败。`backend/milvus.py` 对 `os.rename` 做了兼容包装（冲突时改用 `os.replace`），并在 `insert` 中对该类错误做有限重试。
 
 ### 13.5 生成约束与后处理
-- Prompt 明确"只基于文档回答"，降低开放式幻觉；
-- `check_safety` 做基础敏感短语黑名单；
-- `check_hallucination` 用**答案与上下文的字符 bigram 重叠率**做一致性启发式校验（阈值 0.15，可调），上下文缺失时直接判不通过。
+- Prompt 明确"只基于文档回答"，形成**提示词层面**的约束（不是强制校验）；
+- `check_safety` 做基础敏感短语黑名单匹配；
+- `check_hallucination` 计算**答案与上下文的字符 bigram 重叠率**（阈值 0.15），低于阈值视为"答案与检索内容偏离"。
 
-> 这两项是**基础防护**，不等价于医疗合规审核，详见[局限性](#14-医疗安全与局限性)。
+> **关于命名与能力边界**：该函数名沿用自早期版本（历史命名），其真实含义是**启发式文本一致性检查**——只衡量"答案用词是否出现在上下文中"，**既不判断语义，也不验证任何医学事实**。答案可能与上下文用词高度重叠但结论错误，也可能用词不同却完全正确。它不是幻觉检测器，不能作为医疗正确性的依据；上下文缺失时会直接判定不通过。
+>
+> 这两项都只是**基础防护**，不等价于医疗合规审核或事实核验，详见[局限性](#14-医疗安全与局限性)。
 
 ### 13.6 可观测性
 每个环节用 `time.perf_counter()` 计时，`_finsh_timings` 汇总后随 API 返回，前端以进度条形式展示，便于定位性能瓶颈。
@@ -376,7 +382,7 @@ Milvus Lite 在 Windows 上重建库时会遇到 `WinError 183`（文件已存�
 **必须明确：本项目不是医疗诊断工具。**
 
 - 回答仅基于检索到的问答语料，语料本身可能存在错误或过时信息；
-- `check_hallucination` 是**字符重叠启发式**，无法真正判断医学事实是否正确；
+- `check_hallucination` 实质是**字符重叠启发式文本一致性检查**，只能发现"答案与检索内容几乎不重合"，**无法验证医学事实是否正确**，也无法识别"用词重合但结论错误"；
 - `check_safety` 仅覆盖极少数敏感短语，**不构成内容合规审核**；
 - 系统为**单轮问答**，不维护对话上下文，不理解追问；
 - 未接入患者个人信息，不处理真实病历。
@@ -411,7 +417,8 @@ python -m unittest discover -s tests -v
 4. **意图识别缺少兜底**：LLM 若输出不规范科室名，会走到"科室库不存在"分支。
 5. **`/api/rebuild-index` 无鉴权**，且 `CORS` 全开，仅适合本地/内网。
 6. **依赖版本未在干净环境逐包验证**（见 `requirements.txt` 说明）。
-7. **前端同时存在 `package-lock.json` 与 `pnpm-lock.yaml`**，二者可能不一致，建议统一其一。
+7. **`source` 字段类型不统一**：拒答/拦截时返回空字符串 `""`，正常回答时返回数组，接口契约不够严谨（前端按 falsy 兼容）。
+8. **流式输出未透传到前端**：后端在服务端拼接完整答案后才返回，页面没有逐字输出效果。
 
 ---
 
@@ -434,7 +441,8 @@ python -m unittest discover -s tests -v
 
 ### 数据来源（重要）
 - 仓库**不包含**任何原始医疗问答数据、向量库文件或模型权重。
-- 本项目开发时使用的 7 个 CSV（约 122 万行）中，`ChatMed_Consult-v0.3.csv` 疑似来自公开数据集 ChatMed；其余科室数据（内科/外科/妇产科/儿科/男科/肿瘤科）**来源与许可证未能完全确认**。
+- 本项目开发时使用的 7 个 CSV（约 122 万行）**均未核实来源与再分发许可**：其中 `ChatMed_Consult-v0.3.csv` 文件名与公开数据集 ChatMed 相似，但**同样无法确认其确切来源、许可证与是否允许再分发**；其余 6 个科室数据（内科/外科/妇产科/儿科/男科/肿瘤科）来源未知。
+- **本仓库不对上述数据主张任何权利，也不构成任何授权声明。**
 - 因此仓库**不分发原始数据**。如需复现，请自行获取**具有合法授权**的医疗问答数据，放入 `medical_QA_data/` 并保持文件名与科室映射一致（见 `backend/main.py` 的 `FILENAME_TO_DEPT`）。
 - 数据字段：两列 `question, answer`（UTF-8，无表头）。
 

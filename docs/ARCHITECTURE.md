@@ -64,8 +64,8 @@
 5. `deduplicate_hits`：`id`/`question` 精确去重 → 余弦相似度 0.92 阈值去重 → `keep_k=10`。
 6. `rerank_hits`：CrossEncoder 打分重排。
 7. `build_context_from_hits`：过滤 `distance < 0.5`（COSINE 相似度），拼接至 `max_chars=1000`。
-8. `get_answer`：`stream_complete` 流式拼接。
-9. `postprocess_answer`：安全黑名单 + 一致性检查。
+8. `get_answer`：`stream_complete` 逐段输出，服务端拼接为完整字符串（接口层一次性返回，无 SSE）。
+9. `postprocess_answer`：安全黑名单 + 字符 bigram 重叠的**启发式**一致性检查（不验证医学事实）。
 10. 返回 `answer / source / department / route / timings`。
 
 ## 4. 关键设计决策与权衡
