@@ -20,7 +20,7 @@ pip install -r requirements.txt
 | `backend/` | ✅ | 后端源码 |
 | `frontend/`（除 `node_modules`、`dist`） | ✅ | 前端源码 |
 | `docs/`、`tests/` | ✅ | 文档与测试 |
-| `medical_QA_data/` | ❌ | 原始数据，授权不明，不入库 |
+| `medical_QA_data/` | ❌ | 原始数据 CSV，需自行准备，不入库 |
 | `db/` | ❌ | Milvus Lite 向量库，体积大，不入库 |
 | `models/` | ❌ | 模型权重，不入库 |
 | `.env` | ❌ | 含密钥，不入库（`.env.example` 入库） |

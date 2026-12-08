@@ -33,7 +33,7 @@
 - [15. 测试方式](#15-测试方式)
 - [16. 已知问题](#16-已知问题)
 - [17. 后续改进方向](#17-后续改进方向)
-- [18. License 与数据来源](#18-license-与数据来源)
+- [18. License 与数据准备](#18-license-与数据准备)
 
 > 延伸文档：[架构说明](docs/ARCHITECTURE.md) · [API 说明](docs/API.md) · [开发指南](docs/DEVELOPMENT.md) · [数据集说明](docs/DATASET.md) · [安全说明](docs/SECURITY.md)
 
@@ -297,7 +297,7 @@ npm run dev
 python -c "import sys; sys.path.insert(0,'.'); from backend.main import index_medical_to_milvus; print(index_medical_to_milvus())"
 ```
 
-> 建库需要 `medical_QA_data/` 下的 CSV（不随仓库分发，见 [数据来源](#18-license-与数据来源)）。
+> 建库需要 `medical_QA_data/` 下的 CSV（不随仓库分发，见 [数据准备](#18-license-与数据准备)）。
 
 ---
 
@@ -434,17 +434,20 @@ python -m unittest discover -s tests -v
 
 ---
 
-## 18. License 与数据来源
+## 18. License 与数据准备
 
 ### 代码许可
 本项目代码采用 **MIT License**，详见 [`LICENSE`](LICENSE)。
 
-### 数据来源（重要）
-- 仓库**不包含**任何原始医疗问答数据、向量库文件或模型权重。
-- 本项目开发时使用的 7 个 CSV（约 122 万行）**均未核实来源与再分发许可**：其中 `ChatMed_Consult-v0.3.csv` 文件名与公开数据集 ChatMed 相似，但**同样无法确认其确切来源、许可证与是否允许再分发**；其余 6 个科室数据（内科/外科/妇产科/儿科/男科/肿瘤科）来源未知。
-- **本仓库不对上述数据主张任何权利，也不构成任何授权声明。**
-- 因此仓库**不分发原始数据**。如需复现，请自行获取**具有合法授权**的医疗问答数据，放入 `medical_QA_data/` 并保持文件名与科室映射一致（见 `backend/main.py` 的 `FILENAME_TO_DEPT`）。
-- 数据字段：两列 `question, answer`（UTF-8，无表头）。
+### 数据集与数据准备
+
+本项目使用 7 个医学科室的问答数据构建向量知识库，涵盖内科、外科、妇产科、儿科、男科、肿瘤科及综合问答，共计**约 122 万条**问答记录。
+
+数据采用 CSV 格式存储，包含 `question` 和 `answer` 两个字段（UTF-8、无表头）。系统通过分批读取、文本向量化和批量写入的方式完成知识库构建，并按照医学科室分别建立向量索引：先由 BGE-M3 生成 1024 维向量，再写入 Milvus Lite 的 7 个科室库（COSINE 相似度）。详细流程见 [`docs/DATASET.md`](docs/DATASET.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
+
+**数据准备：**
+
+本仓库提供完整的数据处理与索引构建代码，**不包含原始数据文件及预构建的向量数据库**。运行项目前，需要自行准备符合上述字段结构的 CSV 数据，并按照项目配置放置到对应目录（默认 `medical_QA_data/`）；文件名与科室的映射关系见 `backend/main.py` 的 `FILENAME_TO_DEPT`。
 
 ### 模型许可
 - BGE-M3、bge-reranker-base 为 BAAI 开源模型，使用请遵循其各自许可证。
