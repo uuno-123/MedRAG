@@ -1,0 +1,35 @@
+# ============================================================
+# MedRAG 运行依赖
+#
+# 说明：以下为“最小兼容约束”，依据代码实际使用的 API 推断；
+#       未在全新虚拟环境中逐包验证版本兼容性，如遇冲突请按
+#       各库官方文档调整。建议使用 Python 3.10 ~ 3.12。
+# ============================================================
+
+# ---------- Web 服务 ----------
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
+python-dotenv>=1.0
+
+# ---------- 数据处理 ----------
+numpy>=1.24
+pandas>=2.0
+
+# ---------- 向量数据库（Milvus Lite 本地文件模式） ----------
+# 本地 .db 目录模式依赖 milvus-lite（由 pymilvus 的 [milvus_lite] extra 提供，
+# 具体 Windows 支持情况请以 pymilvus 官方文档为准）
+pymilvus>=2.4,<3.0
+
+# ---------- 嵌入与重排序 ----------
+llama-index-core>=0.10
+llama-index-embeddings-huggingface>=0.2
+sentence-transformers>=2.2
+torch>=2.0
+
+# ---------- LLM（阿里云 DashScope / 通义千问） ----------
+llama-index-llms-dashscope>=0.2
+dashscope>=1.14
+
+# ---------- 模型下载（可选，仅 download.py 需要） ----------
+modelscope>=1.9

@@ -1,0 +1,102 @@
+# ============================================================
+# MedRAG .gitignore
+# 目标：公开仓库只包含源码 / 配置模板 / 文档，
+#       绝不包含密钥、医疗原始数据、向量库、模型权重、依赖与缓存。
+# ============================================================
+
+# ---------- 环境变量与密钥 ----------
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+secrets.*
+credentials.*
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# ---------- 数据与向量库（体积大 + 授权未核实，严禁公开） ----------
+db/
+medical_QA_data/
+data/
+*.csv
+*.parquet
+*.arrow
+*.feather
+*.h5
+*.hdf5
+*.sqlite
+*.sqlite3
+*.db
+
+# ---------- 模型权重与缓存 ----------
+models/
+.cache/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+
+# ---------- 前端 ----------
+node_modules/
+frontend/node_modules/
+dist/
+frontend/dist/
+.vite/
+.pnpm-store/
+
+# ---------- IDE / 编辑器 / 操作系统 ----------
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 日志与临时文件 ----------
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.orig
+*.swp
+*~
+~$*
+
+# ---------- 本地内部报告（审计/测试/发布细节，不公开） ----------
+AUDIT_REPORT.md
+SECURITY_AUDIT.md
+TEST_REPORT.md
+GITHUB_RELEASE_REPORT.md
+
+# ---------- 整改前原始文件备份（不公开） ----------
+.orig_backup/
+
+# ---------- WorkBuddy 工作区记忆（含本地路径/账号线索，不公开） ----------
+.workbuddy/
